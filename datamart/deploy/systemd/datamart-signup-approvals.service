@@ -1,0 +1,8 @@
+[Unit]
+Description=Datamart Warmup: email the operator about new sign-ups and welcome approved ones
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/datamart-warmup/datamart/deploy/signup_approvals.py
+TimeoutStartSec=300
