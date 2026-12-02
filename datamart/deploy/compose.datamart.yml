@@ -11,6 +11,8 @@ x-datamart-ai: &datamart-ai
   DATAMART_AI_UNLOCKED_MONTHLY: ${DATAMART_AI_UNLOCKED_MONTHLY:-1500}
   DATAMART_AI_UNLOCKED_ORGS: ${DATAMART_AI_UNLOCKED_ORGS:-}
   DATAMART_AI_ORG_MONTHLY: ${DATAMART_AI_ORG_MONTHLY:-}
+  # New self-serve workspaces wait for an operator's approval (datamart/go/datamart_signup_approval.go).
+  DATAMART_SIGNUP_APPROVAL: ${DATAMART_SIGNUP_APPROVAL:-false}
 
 services:
   web:

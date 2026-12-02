@@ -192,11 +192,62 @@ PATCHES = [
         'r={r} stroke="#0ea5e9"',
         'r={r} stroke="#d61700"',
     ),
+    # Sign-up approval (3 Dec 2026, Asif): a new self-serve workspace waits for
+    # an operator to approve it. The hold and the wording live in
+    # datamart/go/{auth,repository}/datamart_signup_approval.go; these hooks call them.
+    (
+        "internal/app/auth/provision.go",
+        "\ts.notifyOperatorSignup(u, workspace)\n\ts.countSignup(u, org, attr, origin)\n",
+        "\ts.datamartHoldForApproval(ctx, u) // datamart: new workspaces wait for approval\n\ts.notifyOperatorSignup(u, workspace)\n\ts.countSignup(u, org, attr, origin)\n",
+    ),
+    (
+        "internal/app/auth/external_idtoken.go",
+        "\t\t\t// Don't fail the sign-in if trial creation fails.\n\t\t}\n\t}\n\n\treturn u, nil\n}",
+        "\t\t\t// Don't fail the sign-in if trial creation fails.\n\t\t}\n\t}\n\n\ts.datamartHoldForApproval(ctx, u) // datamart: new workspaces wait for approval\n\treturn u, nil\n}",
+    ),
+    (
+        "internal/app/auth/login.go",
+        "\tif models.BanScope(scope).Has(models.BanScopeLogin) {\n\t\treturn errx.ErrAccountSuspended\n\t}\n\treturn nil\n}",
+        "\tif models.BanScope(scope).Has(models.BanScopeLogin) {\n\t\tif datamartAwaitingApproval(scope) { // datamart: held for approval, not suspended\n\t\t\treturn errDatamartAwaitingApproval\n\t\t}\n\t\treturn errx.ErrAccountSuspended\n\t}\n\treturn nil\n}",
+    ),
+    (
+        "internal/app/auth/registration.go",
+        "\tif u == nil {\n\t\treturn &models.AuthSession{CodeRequired: false}, nil\n\t}\n\t// Detached from the request:",
+        "\tif u == nil {\n\t\treturn &models.AuthSession{CodeRequired: false}, nil\n\t}\n\tif xerr := s.datamartSignupHeld(ctx, u); xerr != nil { // datamart: held for approval\n\t\treturn nil, xerr\n\t}\n\t// Detached from the request:",
+    ),
+    (
+        "web/src/app/auth/login/page.tsx",
+        'type SignupBlock = "invite_only" | "closed" | "invitation_invalid";',
+        'type SignupBlock = "invite_only" | "closed" | "invitation_invalid" | "awaiting_approval";',
+    ),
+    (
+        "web/src/app/auth/login/page.tsx",
+        '    invitation_invalid: "invitation_invalid",\n};',
+        '    invitation_invalid: "invitation_invalid",\n    awaiting_approval: "awaiting_approval",\n};',
+    ),
+    (
+        "web/src/app/auth/login/page.tsx",
+        '    const title =\n        block === "invitation_invalid" ? "Invitation not valid"',
+        '    const title =\n        block === "awaiting_approval" ? "Thanks, we will review it"\n            : block === "invitation_invalid" ? "Invitation not valid"',
+    ),
+    (
+        "web/src/app/auth/login/page.tsx",
+        '    const body =\n        block === "invitation_invalid"\n',
+        '    const body =\n        block === "awaiting_approval"\n            ? "Every new workspace on Datamart Warmup is reviewed before it can be used. We will email you as soon as yours is approved, usually within a day."\n            : block === "invitation_invalid"\n',
+    ),
+    (
+        # A held account that tries to sign in sees the plain review line, not "403 Forbidden: ...".
+        "web/src/lib/helper/buildError.ts",
+        "    if ((err as unknown) instanceof AuthError) return err.message;\n",
+        "    if ((err as unknown) instanceof AuthError) return err.message;\n    if ((err as { code?: string })?.code === \"awaiting_approval\") return err.message; // datamart\n",
+    ),
 ]
 
 # Files that only exist on the datamart branch, copied into the checkout.
 NEW_FILES = {
     "datamart/go/datamart_allowance.go": "internal/app/credits/datamart_allowance.go",
+    "datamart/go/auth/datamart_signup_approval.go": "internal/app/auth/datamart_signup_approval.go",
+    "datamart/go/repository/datamart_signup_approval.go": "internal/repository/datamart_signup_approval.go",
 }
 
 # Lowercase names people see: downloaded file names.
