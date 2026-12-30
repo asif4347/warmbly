@@ -77,6 +77,10 @@ The `datamart-images` workflow has never run (the fork's default branch is
    server `aws s3 cp ... - | docker load` (the snap `aws` cannot write files
    in `/tmp`, so stream or pipe through `cat`).
 3. Tag what is running as `<tag>-pre-<change>` first, as the rollback.
+   Lighter, when only backend or web changed: build them natively
+   (`GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build`, `vite build`), ship the
+   binary and `dist`, and on the server build `FROM` the running image with a
+   `COPY` on top. No Docker on the Mac, about 32 MB instead of 130.
 4. `docker compose -p warmbly -f docker-compose.yml -f
    datamart/deploy/compose.datamart.yml build molty-billing`, then `up -d
    --no-deps --no-build molty-billing backend consumer web admin`.
