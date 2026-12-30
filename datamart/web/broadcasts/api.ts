@@ -84,6 +84,7 @@ export interface Audience {
     invalid: number;
     unchecked: number;
     no_date: number;
+    needs_check: boolean;
     days: number;
     first_day: number;
     example_date: string;

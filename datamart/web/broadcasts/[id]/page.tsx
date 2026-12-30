@@ -365,10 +365,10 @@ function AudienceSummary({ a, ordered }: { a: Audience; ordered: boolean }) {
                     {count(a.no_date, "person has", "people have")} no date we can read in that field. They get it last.
                 </Notice>
             )}
-            {a.will_send > 0 && a.unchecked > a.will_send / 2 && (
-                <Notice tone="amber">
-                    {a.unchecked.toLocaleString()} of these addresses have never been checked. Old lists have many dead addresses, and too many bounces stop your domain. Check them in
-                    Contacts first.
+            {a.needs_check && (
+                <Notice tone="red">
+                    {a.unchecked.toLocaleString()} of these addresses have not been checked, so this cannot be sent yet. Old lists have many dead addresses, and too many bounces stop your
+                    domain. Ask the Datamart team if you need help.
                 </Notice>
             )}
         </div>
@@ -382,7 +382,7 @@ function LaunchDialog({ b, open, onClose, audience }: { b: Broadcast; open: bool
     const [later, setLater] = React.useState(false);
     const [at, setAt] = React.useState("");
     const when = later && at ? new Date(at) : null;
-    const missing = !permission || source.trim().length < 5 || (later && (!when || when.getTime() < Date.now()));
+    const missing = audience?.needs_check || !permission || source.trim().length < 5 || (later && (!when || when.getTime() < Date.now()));
 
     async function submit() {
         try {

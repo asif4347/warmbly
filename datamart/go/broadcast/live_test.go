@@ -136,8 +136,8 @@ func (w *world) contact(email, extra string) uuid.UUID {
 	if extra == "" {
 		extra = "{}"
 	}
-	if err := w.db.QueryRow(w.ctx, `INSERT INTO contacts (user_id, organization_id, first_name, last_name, email, company, phone, custom_fields)
-		VALUES ($1, $2, 'Pat', '', $3, 'List', '', $4::jsonb) RETURNING id`, w.user, w.org, email, extra).Scan(&id); err != nil {
+	if err := w.db.QueryRow(w.ctx, `INSERT INTO contacts (user_id, organization_id, first_name, last_name, email, company, phone, custom_fields, verification_status)
+		VALUES ($1, $2, 'Pat', '', $3, 'List', '', $4::jsonb, 'valid') RETURNING id`, w.user, w.org, email, extra).Scan(&id); err != nil {
 		w.Fatal(err)
 	}
 	return id
@@ -473,6 +473,31 @@ func TestLiveWorkspacesAreSeparate(t *testing.T) {
 	if _, xerr := w.s.List(w.ctx, w.org); xerr == nil || xerr.Identifier != "broadcasts_unavailable" {
 		t.Error("a workspace that is not switched on could use broadcasts")
 	}
+}
+
+func TestLiveUncheckedListsWait(t *testing.T) {
+	w := setup(t)
+	for i := range 60 {
+		w.contact(fmt.Sprintf("p%d@example.com", i), "")
+	}
+	b := w.draft()
+	unknown := func(n int) {
+		w.exec(`UPDATE contacts SET verification_status = 'valid' WHERE organization_id = $1`, w.org)
+		w.exec(`UPDATE contacts SET verification_status = 'unknown' WHERE id IN (SELECT id FROM contacts WHERE organization_id = $1 LIMIT $2)`, w.org, n)
+	}
+	unknown(13)
+	if a, xerr := w.s.Audience(w.ctx, w.org, b.ID); xerr != nil || !a.NeedsCheck {
+		t.Errorf("the page must say the list needs checking: %+v %v", a, xerr)
+	}
+	if _, xerr := w.s.StartNow(w.ctx, w.org, w.user, b.ID, &Start{Permission: true, Source: "past clients"}); xerr == nil || !strings.Contains(xerr.Message, "13 of these 60") {
+		t.Fatalf("an unchecked list was launched: %v", xerr)
+	}
+	w.run(2)
+	if got, st := w.stats(b); got.Status != "draft" || st.Total != 0 || len(w.ses.sent) != 0 {
+		t.Fatalf("a refused launch left something behind: %s %+v", got.Status, st)
+	}
+	unknown(12) // a fifth may stay inconclusive
+	w.start(b)
 }
 
 func TestLiveScheduleReadsTheListWhenItIsDue(t *testing.T) {

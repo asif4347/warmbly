@@ -21,8 +21,14 @@ import (
 )
 
 const (
-	maxBodyBytes  = 500 << 10
-	maxAudience   = 500000
+	maxBodyBytes = 500 << 10
+	maxAudience  = 500000
+
+	// We told AWS that addresses are checked before a list is emailed. A few
+	// always stay inconclusive, and a handful of people is not a list.
+	checkedFrom       = 50
+	maxUncheckedShare = 0.2
+
 	orderNewest   = "newest"
 	orderField    = "field"
 	statusDraft   = "draft"
@@ -364,6 +370,7 @@ type Audience struct {
 	Invalid      int    `json:"invalid"`
 	Unchecked    int    `json:"unchecked"`
 	NoDate       int    `json:"no_date"`
+	NeedsCheck   bool   `json:"needs_check"`
 	Days         int    `json:"days"`
 	FirstDay     int    `json:"first_day"`
 	Example      string `json:"example_date"`
@@ -431,6 +438,7 @@ func (s *Service) Audience(ctx context.Context, orgID, id uuid.UUID) (*Audience,
 	if err != nil {
 		return nil, internal(err)
 	}
+	a.NeedsCheck = needsCheck(a.Unchecked, a.WillSend)
 	start, best, used := s.cfg.RampStart, 0, 0
 	if b.DomainID != nil {
 		if d, xerr := s.domain(ctx, s.db, orgID, *b.DomainID); xerr == nil {
@@ -440,6 +448,10 @@ func (s *Service) Audience(ctx context.Context, orgID, id uuid.UUID) (*Audience,
 	a.Days = daysToSend(a.WillSend, start, s.cfg.DomainDaily, best, used)
 	a.FirstDay = min(a.WillSend, max(dailyCap(start, s.cfg.DomainDaily, best, Health{})-used, 0))
 	return a, nil
+}
+
+func needsCheck(unchecked, people int) bool {
+	return people >= checkedFrom && float64(unchecked) > float64(people)*maxUncheckedShare
 }
 
 // ready says what is still missing before a broadcast can go out.
@@ -555,6 +567,13 @@ func (s *Service) launch(ctx context.Context, b *Broadcast) *errx.Error {
 	}
 	if tag.RowsAffected() == 0 {
 		return conflict("This broadcast has already been started.")
+	}
+	var people, unchecked int
+	if err := tx.QueryRow(ctx, `SELECT count(*)::int, (count(*) FILTER (WHERE unchecked))::int FROM (`+list+`) x WHERE skip = ''`, args...).Scan(&people, &unchecked); err != nil {
+		return internal(err)
+	}
+	if needsCheck(unchecked, people) {
+		return conflict(fmt.Sprintf("%d of these %d addresses have not been checked. Dead addresses would stop your domain, so the list has to be checked before it is sent. Ask the Datamart team if you need help.", unchecked, people))
 	}
 	n := len(args)
 	args = append(args, b.ID, d.Domain, maxAudience+1)
