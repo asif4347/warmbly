@@ -97,8 +97,8 @@ SES pauses the whole AWS account for that.
 
 - Off unless `DATAMART_SES_REGION` and `DATAMART_SES_TOPIC_ARN` are set, and
   hidden from every workspace not named in `DATAMART_BROADCAST_ORGS`.
-- SES runs in its own AWS account. Never point it at the one that sends our
-  sign-in emails.
+- SES runs in us-east-2 of the Ruby Orbit AWS account. Never point it at
+  us-east-1, which sends our sign-in emails.
 - Tables live in the `datamart` Postgres schema and are created at boot. Never
   add them to upstream's numbered migrations.
 - A send whose answer from SES was lost is marked `unknown` and never retried.

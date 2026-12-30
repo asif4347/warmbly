@@ -1,7 +1,7 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
-  Amazon SES for Datamart Warmup broadcasts. Deploy in an AWS account used for
-  nothing else, so a customer's bad list can never pause our own email.
+  Amazon SES for Datamart Warmup broadcasts. Deploy in a region that sends
+  nothing else (us-east-2), never us-east-1, where our sign-in email goes out.
 
 Parameters:
   ServerRoleArn:
@@ -83,11 +83,16 @@ Resources:
                   - ses:PutEmailIdentityMailFromAttributes
                   - ses:CreateTenant
                   - ses:CreateTenantResourceAssociation
+                  - ses:DeleteTenantResourceAssociation
+                  - ses:ListResourceTenants
                   - ses:CreateConfigurationSet
                   - ses:CreateConfigurationSetEventDestination
                   - ses:UpdateReputationEntityPolicy
                   - ses:TagResource
                 Resource: "*"
+                # This region only: the role can never touch our own email.
+                Condition:
+                  StringEquals: { aws:RequestedRegion: !Ref AWS::Region }
 
 Outputs:
   TopicArn: { Description: DATAMART_SES_TOPIC_ARN, Value: !Ref Events }

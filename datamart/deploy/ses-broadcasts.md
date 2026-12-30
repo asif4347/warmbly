@@ -1,33 +1,29 @@
 # Turning on broadcasts
 
-Broadcasts send through Amazon SES in an AWS account used for nothing else, so
-one customer's bad list can never pause our own sign-in emails.
+Broadcasts send through Amazon SES in **us-east-2** of the Ruby Orbit AWS
+account. Our own sign-in and approval emails go out from us-east-1 of the same
+account, so the two never share a sending limit or an approval. Never point
+broadcasts at us-east-1. If many customers use this one day, move it to an
+account of its own: only the role and topic in `.env` change.
 
-## 1. The AWS account
+## 1. AWS (done on 30 Dec 2026, except the approval)
 
-1. In AWS Organizations, create a member account, for example
-   `datamart-broadcasts`.
-2. In that account, in us-east-1, deploy `ses-broadcasts.yaml` with
-   `ServerRoleArn` set to the server's role, a long random `ExternalId`, and
-   `Subscribe` left at `no`.
-3. Ask AWS for production access to SES: mail type **Marketing**. Say that
-   customers send to people who opted in on their own domains, each customer is
-   an SES tenant, every email has one-click unsubscribe, bounces and complaints
-   are suppressed automatically, and a domain stops at 2% bounces or 0.1%
-   complaints.
+1. The stack `datamart-broadcasts` in us-east-2, from `ses-broadcasts.yaml`:
+   the event topic, and a role only the server can take on, for SES in that
+   region alone. Its settings are in the SecureString SSM parameter
+   `/datamart-warmup/broadcasts` (us-east-1).
+2. Production access for SES in us-east-2, mail type **Marketing**. Until AWS
+   grants it, SES only sends to verified addresses and its simulator, 200 a day.
 
 ## 2. The server
 
-1. Let the server's role assume the new one: add `sts:AssumeRole` on the
-   stack's `RoleArn` output to `datamart-warmup-ec2`.
-2. In `.env`: `DATAMART_SES_REGION=us-east-1`, `DATAMART_SES_ROLE_ARN` and
-   `DATAMART_SES_TOPIC_ARN` from the stack's outputs, `DATAMART_SES_EXTERNAL_ID`,
-   and `DATAMART_BROADCAST_ORGS` with the workspace's organization id.
-3. Address checking must work before an old list goes out. Set
+1. Copy the settings from `/datamart-warmup/broadcasts` into `.env`, and set
+   `DATAMART_BROADCAST_ORGS` to the workspace's organization id.
+2. Address checking must work before an old list goes out. Set
    `EMAIL_VERIFY_MILLIONVERIFIER_API_KEY`.
-4. Deploy backend and web, see "Deploying app code" in `../CLAUDE.md`. The log
+3. Deploy backend and web, see "Deploying app code" in `../CLAUDE.md`. The log
    says `datamart broadcasts: running`.
-5. Update the stack with `Subscribe=yes`. The log then says
+4. Update the stack with `Subscribe=yes`. The log then says
    `subscribed to SES events`. Without this step nothing learns about bounces,
    so do not send before it.
 

@@ -178,6 +178,28 @@ func (p *sesProvider) associate(ctx context.Context, orgID uuid.UUID, arn string
 	return nil
 }
 
+// unlink takes a resource off every tenant but keep. SES refuses to delete a
+// domain that still belongs to one, and a domain must only ever have one owner.
+func (p *sesProvider) unlink(ctx context.Context, arn, keep string) error {
+	out, err := p.client.ListResourceTenants(ctx, &sesv2.ListResourceTenantsInput{ResourceArn: aws.String(arn)})
+	if err != nil {
+		if missing(err) {
+			return nil
+		}
+		return err
+	}
+	for _, t := range out.ResourceTenants {
+		if aws.ToString(t.TenantName) == keep {
+			continue
+		}
+		_, err := p.client.DeleteTenantResourceAssociation(ctx, &sesv2.DeleteTenantResourceAssociationInput{TenantName: t.TenantName, ResourceArn: aws.String(arn)})
+		if err != nil && !missing(err) {
+			return err
+		}
+	}
+	return nil
+}
+
 func ownTags() []types.Tag {
 	return []types.Tag{{Key: aws.String("app"), Value: aws.String("datamart-broadcasts")}}
 }
@@ -216,6 +238,9 @@ func (p *sesProvider) AddDomain(ctx context.Context, orgID uuid.UUID, domain str
 		}
 		if id.DkimAttributes != nil {
 			tokens = id.DkimAttributes.Tokens
+		}
+		if err := p.unlink(ctx, p.cfg.arn("identity/"+domain), tenantName(orgID)); err != nil {
+			return nil, err
 		}
 	default:
 		return nil, err
@@ -256,6 +281,9 @@ func (p *sesProvider) RemoveDomain(ctx context.Context, domain string) error {
 	}
 	if !tagged(id.Tags) {
 		return nil
+	}
+	if err := p.unlink(ctx, p.cfg.arn("identity/"+domain), ""); err != nil {
+		return err
 	}
 	_, err = p.client.DeleteEmailIdentity(ctx, &sesv2.DeleteEmailIdentityInput{EmailIdentity: aws.String(domain)})
 	if err != nil && !missing(err) {
