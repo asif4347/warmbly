@@ -11,6 +11,18 @@ x-datamart-ai: &datamart-ai
   DATAMART_AI_UNLOCKED_MONTHLY: ${DATAMART_AI_UNLOCKED_MONTHLY:-1500}
   DATAMART_AI_UNLOCKED_ORGS: ${DATAMART_AI_UNLOCKED_ORGS:-}
   DATAMART_AI_ORG_MONTHLY: ${DATAMART_AI_ORG_MONTHLY:-}
+
+x-datamart-broadcasts: &datamart-broadcasts
+  DATAMART_SES_REGION: ${DATAMART_SES_REGION:-}
+  DATAMART_SES_ROLE_ARN: ${DATAMART_SES_ROLE_ARN:-}
+  DATAMART_SES_EXTERNAL_ID: ${DATAMART_SES_EXTERNAL_ID:-}
+  DATAMART_SES_TOPIC_ARN: ${DATAMART_SES_TOPIC_ARN:-}
+  DATAMART_BROADCAST_ORGS: ${DATAMART_BROADCAST_ORGS:-}
+  DATAMART_BROADCAST_RATE: ${DATAMART_BROADCAST_RATE:-}
+  DATAMART_BROADCAST_RAMP_START: ${DATAMART_BROADCAST_RAMP_START:-}
+  DATAMART_BROADCAST_DOMAIN_DAILY: ${DATAMART_BROADCAST_DOMAIN_DAILY:-}
+  DATAMART_BROADCAST_ORG_MONTHLY: ${DATAMART_BROADCAST_ORG_MONTHLY:-}
+  DATAMART_BROADCAST_RESERVED_DOMAINS: ${DATAMART_BROADCAST_RESERVED_DOMAINS:-}
   # New self-serve workspaces wait for an operator's approval (datamart/go/datamart_signup_approval.go).
   DATAMART_SIGNUP_APPROVAL: ${DATAMART_SIGNUP_APPROVAL:-false}
 
@@ -21,7 +33,8 @@ services:
     image: ghcr.io/asif4347/datamart-warmup/admin:${WARMBLY_TAG}
   backend:
     image: ghcr.io/asif4347/datamart-warmup/backend:${WARMBLY_TAG}
-    environment: *datamart-ai
+    environment:
+      <<: [*datamart-ai, *datamart-broadcasts]
   consumer:
     image: ghcr.io/asif4347/datamart-warmup/consumer:${WARMBLY_TAG}
     environment: *datamart-ai

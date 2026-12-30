@@ -37,6 +37,7 @@ touching branches, images or the server.
 | `rebrand.py`, `brand.json` | The brand, applied at build time (`--check` is a dry run) |
 | `overrides/`, `assets/`, `theme/` | Files copied over the checkout by `rebrand.py` |
 | `go/datamart_allowance.go` | The daily AI credit allowance, copied into `internal/app/credits/` at build |
+| `go/broadcast/`, `web/broadcasts/` | Broadcasts: bulk email to opted-in lists through Amazon SES. Setup in `deploy/ses-broadcasts.md` |
 | `billing/` | Molty billing service (`/molty/*` on the app domain) |
 | `deploy/` | Caddyfile, compose overlay, env overlay, LiteLLM config, DNS records |
 | `landing/` | Static landing, pricing, terms and privacy pages, served by Caddy |
@@ -86,6 +87,28 @@ The `datamart-images` workflow has never run (the fork's default branch is
 Server secrets for credit packs (Stripe key, webhook secret, pack prices) live
 in the SecureString SSM parameter `/datamart-warmup/stripe-molty`; the server
 can read it and writes it into `.env`. Never print them.
+
+## Broadcasts
+
+Campaigns are for cold outreach (many mailboxes, about 50 a day each).
+Broadcasts are one email to a large list that opted in, sent from the
+customer's own domain through SES. Never let cold or bought lists into them:
+SES pauses the whole AWS account for that.
+
+- Off unless `DATAMART_SES_REGION` and `DATAMART_SES_TOPIC_ARN` are set, and
+  hidden from every workspace not named in `DATAMART_BROADCAST_ORGS`.
+- SES runs in its own AWS account. Never point it at the one that sends our
+  sign-in emails.
+- Tables live in the `datamart` Postgres schema and are created at boot. Never
+  add them to upstream's numbered migrations.
+- A send whose answer from SES was lost is marked `unknown` and never retried.
+  Keep it that way: a second copy is worse than a missing one.
+- A domain that is stopped twice needs one of us to look at the list first.
+  To lift it: `UPDATE datamart.broadcast_domains SET paused_at = NULL,
+  pause_reason = '', pause_count = 1, health_since = now() WHERE domain = '...'`.
+- Tests: `DATAMART_TEST_DB=<a migrated, empty Postgres with one user> go test
+  ./internal/app/datamartbroadcast/` after `rebrand.py`. Without that setting
+  only the rule tests run.
 
 ## Running it locally
 

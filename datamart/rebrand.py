@@ -241,6 +241,80 @@ PATCHES = [
         "    if ((err as unknown) instanceof AuthError) return err.message;\n",
         "    if ((err as unknown) instanceof AuthError) return err.message;\n    if ((err as { code?: string })?.code === \"awaiting_approval\") return err.message; // datamart\n",
     ),
+    # Broadcasts (30 Dec 2026, Asif): bulk email to opted-in lists from a
+    # customer's own domain through Amazon SES. Everything lives in
+    # datamart/go/broadcast and datamart/web/broadcasts; these are its hooks.
+    (
+        "cmd/backend/main.go",
+        '\tlog.Printf("Starting the backend on %s", addr)\n\n\trouter := api.Run(',
+        '\tif instanceChecksDB != nil { // datamart: broadcasts\n'
+        '\t\thandler.StartDatamartBroadcasts(ctx, h, &db.DB{Pool: instanceChecksDB})\n'
+        '\t}\n\n'
+        '\tlog.Printf("Starting the backend on %s", addr)\n\n\trouter := api.Run(',
+    ),
+    (
+        "internal/api/routes.go",
+        '\tr.GET("/unsubscribe/:token", m.PublicIPRateLimitMiddleware(), h.UnsubscribePage)\n',
+        '\th.DatamartPublicRoutes(r) // datamart: SES delivery events\n'
+        '\tr.GET("/unsubscribe/:token", m.PublicIPRateLimitMiddleware(), h.UnsubscribePage)\n',
+    ),
+    (
+        "internal/api/routes.go",
+        '\t\t\tdeliverability := protected.Group("/deliverability")\n',
+        '\t\t\th.DatamartRoutes(protected, m) // datamart: broadcasts\n\n\t\t\tdeliverability := protected.Group("/deliverability")\n',
+    ),
+    (
+        "internal/api/handler/unsubscribe.go",
+        "\txerr := h.AdvancedService.UnsubscribeFromLink(c.Request.Context(), claims.OrgID, claims.CampaignID, claims.ContactID, via)\n",
+        "\txerr := h.datamartUnsubscribe(c.Request.Context(), claims, via) // datamart: campaigns and broadcasts\n",
+    ),
+    (
+        "web/src/router.tsx",
+        '    campaigns: () => import("./app/app/campaigns/page"),\n',
+        '    broadcasts: () => import("./app/app/broadcasts/page"), // datamart\n'
+        '    broadcastDomains: () => import("./app/app/broadcasts/domains/page"), // datamart\n'
+        '    broadcast: () => import("./app/app/broadcasts/[id]/page"), // datamart\n'
+        '    campaigns: () => import("./app/app/campaigns/page"),\n',
+    ),
+    (
+        "web/src/router.tsx",
+        'const campaignsRoute = createRoute({ getParentRoute: () => appRoute, path: "campaigns" });\n',
+        'const broadcastsRoute = createRoute({ getParentRoute: () => appRoute, path: "broadcasts" }); // datamart\n'
+        'const broadcastsIndex = dash(broadcastsRoute, "/", dashboardPages.broadcasts, "Broadcasts");\n'
+        'const broadcastDomains = dash(broadcastsRoute, "domains", dashboardPages.broadcastDomains, "Broadcast domains");\n'
+        'const broadcastRoute = dash(broadcastsRoute, "$id", dashboardPages.broadcast, "Broadcast");\n\n'
+        'const campaignsRoute = createRoute({ getParentRoute: () => appRoute, path: "campaigns" });\n',
+    ),
+    (
+        "web/src/router.tsx",
+        "        formsRoute.addChildren([formsIndex, formRoute]),\n",
+        "        formsRoute.addChildren([formsIndex, formRoute]),\n"
+        "        broadcastsRoute.addChildren([broadcastsIndex, broadcastDomains, broadcastRoute]), // datamart\n",
+    ),
+    (
+        "web/src/components/layout/AppNav.tsx",
+        '            { title: "Contacts", requires: "subscription", url: "/app/contacts", icon: UsersIcon,',
+        '            { title: "Broadcasts", url: "/app/broadcasts", icon: SendIcon, permission: "VIEW_CAMPAIGNS", permissionLabel: "View campaigns" }, // datamart\n'
+        '            { title: "Contacts", requires: "subscription", url: "/app/contacts", icon: UsersIcon,',
+    ),
+    (
+        "web/src/components/layout/AppNav.tsx",
+        '    if (item.rolesAllowed === "manage" && !access.canManage) return null;\n\n    // Permission-gated items the member lacks',
+        '    if (item.rolesAllowed === "manage" && !access.canManage) return null;\n'
+        '    if (item.url === "/app/broadcasts" && !broadcasts) return null; // datamart: only where switched on\n\n    // Permission-gated items the member lacks',
+    ),
+    (
+        "web/src/components/layout/AppNav.tsx",
+        "    const restricted = useAccessRestricted();\n    const [deniedOpen, setDeniedOpen] = useState(false);\n",
+        "    const restricted = useAccessRestricted();\n    const broadcasts = useBroadcastsAvailable(); // datamart\n    const [deniedOpen, setDeniedOpen] = useState(false);\n",
+    ),
+    (
+        "web/src/components/layout/AppNav.tsx",
+        'import { CrmMark } from "@/components/app/crm/crmProviders";\n',
+        'import { CrmMark } from "@/components/app/crm/crmProviders";\n'
+        'import { SendIcon } from "lucide-react";\n'
+        'import { useBroadcastsAvailable } from "@/app/app/broadcasts/api"; // datamart\n',
+    ),
 ]
 
 # Files that only exist on the datamart branch, copied into the checkout.
@@ -248,6 +322,14 @@ NEW_FILES = {
     "datamart/go/datamart_allowance.go": "internal/app/credits/datamart_allowance.go",
     "datamart/go/auth/datamart_signup_approval.go": "internal/app/auth/datamart_signup_approval.go",
     "datamart/go/repository/datamart_signup_approval.go": "internal/repository/datamart_signup_approval.go",
+    "datamart/go/repository/datamart_broadcast.go": "internal/repository/datamart_broadcast.go",
+    "datamart/go/handler/datamart_broadcast.go": "internal/api/handler/datamart_broadcast.go",
+}
+
+# Whole folders of ours, copied file by file.
+NEW_DIRS = {
+    "datamart/go/broadcast": "internal/app/datamartbroadcast",
+    "datamart/web/broadcasts": "web/src/app/app/broadcasts",
 }
 
 # Lowercase names people see: downloaded file names.
@@ -402,17 +484,23 @@ def main(check: bool) -> int:
             errors.append(f"{rel}: file is gone")
             continue
         text = f.read_text(encoding="utf-8")
+        if new in text:
+            continue  # already applied; many replacements still contain their anchor
         count = text.count(old)
-        if count == 0 and new in text:
-            continue  # already applied
         if count != 1:
             errors.append(f"{rel}: expected the patch anchor once, found it {count} times")
             continue
         if not check:
             f.write_text(text.replace(old, new), encoding="utf-8")
 
-    for src, dest in NEW_FILES.items():
+    files_to_copy = dict(NEW_FILES)
+    for src, dest in NEW_DIRS.items():
+        for f in sorted((ROOT / src).rglob("*")):
+            if f.is_file():
+                files_to_copy[str(f.relative_to(ROOT))] = str(Path(dest) / f.relative_to(ROOT / src))
+    for src, dest in files_to_copy.items():
         if not check:
+            (ROOT / dest).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / src, ROOT / dest)
 
     for f in text_files():

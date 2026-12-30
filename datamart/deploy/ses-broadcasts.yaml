@@ -1,0 +1,94 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Amazon SES for Datamart Warmup broadcasts. Deploy in an AWS account used for
+  nothing else, so a customer's bad list can never pause our own email.
+
+Parameters:
+  ServerRoleArn:
+    Type: String
+    Description: IAM role of the Datamart Warmup server, the only identity that may send.
+    AllowedPattern: ^arn:aws:iam::\d{12}:role/.+$
+  ExternalId:
+    Type: String
+    NoEcho: true
+    MinLength: 20
+    Description: A long random value, also set as DATAMART_SES_EXTERNAL_ID on the server.
+  EventsUrl:
+    Type: String
+    Default: https://warmup-api.dtm.global/datamart/ses-events
+    AllowedPattern: ^https://.+$
+  Subscribe:
+    Type: String
+    Default: "no"
+    AllowedValues: ["no", "yes"]
+    Description: Set to yes once the server runs with the topic ARN, so it can confirm the subscription.
+
+Conditions:
+  WithSubscription: !Equals [!Ref Subscribe, "yes"]
+
+Resources:
+  Events:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: datamart-broadcasts
+      SignatureVersion: "2"
+
+  EventsPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics: [!Ref Events]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: SesPublishes
+            Effect: Allow
+            Principal: { Service: ses.amazonaws.com }
+            Action: sns:Publish
+            Resource: !Ref Events
+            Condition:
+              StringEquals: { AWS:SourceAccount: !Ref AWS::AccountId }
+
+  EventsToServer:
+    Type: AWS::SNS::Subscription
+    Condition: WithSubscription
+    Properties:
+      TopicArn: !Ref Events
+      Protocol: https
+      Endpoint: !Ref EventsUrl
+
+  SendingRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: datamart-broadcasts
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { AWS: !Ref ServerRoleArn }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: { sts:ExternalId: !Ref ExternalId }
+      Policies:
+        - PolicyName: send-broadcasts
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ses:GetAccount
+                  - ses:SendEmail
+                  - ses:CreateEmailIdentity
+                  - ses:GetEmailIdentity
+                  - ses:DeleteEmailIdentity
+                  - ses:PutEmailIdentityMailFromAttributes
+                  - ses:CreateTenant
+                  - ses:CreateTenantResourceAssociation
+                  - ses:CreateConfigurationSet
+                  - ses:CreateConfigurationSetEventDestination
+                  - ses:UpdateReputationEntityPolicy
+                  - ses:TagResource
+                Resource: "*"
+
+Outputs:
+  TopicArn: { Description: DATAMART_SES_TOPIC_ARN, Value: !Ref Events }
+  RoleArn: { Description: DATAMART_SES_ROLE_ARN, Value: !GetAtt SendingRole.Arn }
