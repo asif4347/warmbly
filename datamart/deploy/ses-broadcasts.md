@@ -6,7 +6,8 @@ account, so the two never share a sending limit or an approval. Never point
 broadcasts at us-east-1. If many customers use this one day, move it to an
 account of its own: only the role and topic in `.env` change.
 
-Live since 30 Dec 2026, switched on for the Software Pro Digital workspace.
+Live since 30 Dec 2026, switched on for the Software Pro Digital and
+Ruby Orbit workspaces. `rubyorbit.com` and its subdomains are still blocked in `config.go`.
 Still to do: address checking (step 2 below) and the first real send (part 3).
 
 ## 1. AWS (done)
@@ -23,7 +24,7 @@ Still to do: address checking (step 2 below) and the first real send (part 3).
 ## 2. The server
 
 1. Copy the settings from `/datamart-warmup/broadcasts` into `.env`, and set
-   `DATAMART_BROADCAST_ORGS` to the workspace's organization id.
+   `DATAMART_BROADCAST_ORGS` to the organization ids, separated by commas.
 2. Address checking must work before an old list goes out. Set
    `EMAIL_VERIFY_MILLIONVERIFIER_API_KEY`. The app refuses to send a list of 50
    or more while over 20% of it is unchecked.
